@@ -44,6 +44,11 @@ func updateAccount() error {
 		return errors.WithStack(err)
 	}
 
+	actions, err := planActions(removeDevices, deactivateDevices, activateDevices)
+	if err != nil {
+		return err
+	}
+
 	ctx := CreateContext()
 	if licenseKey != "" {
 		ctx.LicenseKey = licenseKey
@@ -64,7 +69,14 @@ func updateAccount() error {
 		}
 	}
 
-	boundDevice, err := cloudflare.GetSourceBoundDevice(ctx)
+	boundDevices, err := cloudflare.GetBoundDevices(ctx)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+	if err := validateDevices(actions, boundDevices); err != nil {
+		return err
+	}
+	boundDevice, err := cloudflare.FindDevice(boundDevices, ctx.DeviceId)
 	if err != nil {
 		return errors.WithStack(err)
 	}
@@ -75,44 +87,14 @@ func updateAccount() error {
 		}
 	}
 
-	deviceActions := map[string]func() error{}
-	for _, deviceId := range removeDevices {
-		deviceActions[deviceId] = func() error {
-			log.Printf("Deleting device: %s\n", deviceId)
-			err := cloudflare.DeleteBoundDevice(ctx, deviceId)
-			return errors.WithStack(err)
+	for _, action := range actions {
+		log.Printf("%s device: %s", action.kind, action.id)
+		if action.kind == "remove" {
+			err = cloudflare.DeleteBoundDevice(ctx, action.id)
+		} else {
+			_, err = cloudflare.UpdateSourceBoundDeviceActive(ctx, action.id, action.kind == "activate")
 		}
-	}
-	for _, deviceId := range deactivateDevices {
-		deviceActions[deviceId] = func() error {
-			log.Printf("Deactivating device: %s\n", deviceId)
-			if _, err := cloudflare.UpdateSourceBoundDeviceActive(ctx, deviceId, false); err != nil {
-				return errors.WithStack(err)
-			}
-			return errors.WithStack(err)
-		}
-	}
-	for _, deviceId := range activateDevices {
-		deviceActions[deviceId] = func() error {
-			log.Printf("Activating device: %s\n", deviceId)
-			_, err := cloudflare.UpdateSourceBoundDeviceActive(ctx, deviceId, true)
-			return errors.WithStack(err)
-		}
-	}
-
-	boundDevices, err := cloudflare.GetBoundDevices(ctx)
-	if err != nil {
-		return errors.WithStack(err)
-	}
-
-	for deviceId, action := range deviceActions {
-		deviceFound := slices.ContainsFunc(boundDevices, func(device cloudflare.BoundDevice) bool {
-			return device.Id == deviceId
-		})
-		if !deviceFound {
-			return errors.Newf("device not found: %s", deviceId)
-		}
-		if err := action(); err != nil {
+		if err != nil {
 			return errors.WithStack(err)
 		}
 	}
@@ -130,5 +112,49 @@ func updateAccount() error {
 	PrintAccountDetails(account, boundDevices)
 
 	log.Println("Successfully updated Cloudflare Warp account")
+	return nil
+}
+
+type deviceAction struct {
+	kind string
+	id   string
+}
+
+func planActions(remove, deactivate, activate []string) ([]deviceAction, error) {
+	var actions []deviceAction
+	seen := make(map[string]string)
+	for _, group := range []struct {
+		kind string
+		ids  []string
+	}{
+		{"remove", remove},
+		{"deactivate", deactivate},
+		{"activate", activate},
+	} {
+		for _, id := range group.ids {
+			if id == "" {
+				return nil, errors.New("empty device ID")
+			}
+			if previous, ok := seen[id]; ok {
+				if previous != group.kind {
+					return nil, errors.Errorf("conflicting actions for %s: %s and %s", id, previous, group.kind)
+				}
+				continue
+			}
+			seen[id] = group.kind
+			actions = append(actions, deviceAction{group.kind, id})
+		}
+	}
+	return actions, nil
+}
+
+func validateDevices(actions []deviceAction, devices []cloudflare.BoundDevice) error {
+	for _, action := range actions {
+		if !slices.ContainsFunc(devices, func(device cloudflare.BoundDevice) bool {
+			return device.Id == action.id
+		}) {
+			return errors.Errorf("device not found: %s", action.id)
+		}
+	}
 	return nil
 }

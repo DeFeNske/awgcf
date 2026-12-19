@@ -2,6 +2,7 @@ package cloudflare
 
 import (
 	"crypto/tls"
+	"maps"
 	"net/http"
 	"time"
 
@@ -38,12 +39,11 @@ var (
 )
 
 var apiClient = MakeApiClient(nil)
-var apiClientAuth *openapi.APIClient
 
 func MakeApiClient(authToken *string) *openapi.APIClient {
-	httpClient := http.Client{Transport: DefaultTransport}
+	httpClient := http.Client{Transport: DefaultTransport, Timeout: 30 * time.Second}
 	apiClient := openapi.NewAPIClient(&openapi.Configuration{
-		DefaultHeader: DefaultHeaders,
+		DefaultHeader: maps.Clone(DefaultHeaders),
 		UserAgent:     DefaultHeaders["User-Agent"],
 		Debug:         false,
 		Servers: []openapi.ServerConfiguration{
@@ -76,23 +76,16 @@ func Register(publicKey *wireguard.Key, deviceModel string) (*openapi.Register20
 type SourceDevice openapi.GetSourceDevice200Response
 
 func GetSourceDevice(ctx *config.Context) (*SourceDevice, error) {
-	result, _, err := globalClientAuth(ctx.AccessToken).DefaultAPI.
+	result, _, err := MakeApiClient(&ctx.AccessToken).DefaultAPI.
 		GetSourceDevice(nil, ApiVersion, ctx.DeviceId).
 		Execute()
 	return (*SourceDevice)(result), errors.WithStack(err)
 }
 
-func globalClientAuth(authToken string) *openapi.APIClient {
-	if apiClientAuth == nil {
-		apiClientAuth = MakeApiClient(&authToken)
-	}
-	return apiClientAuth
-}
-
 type Account openapi.Account
 
 func GetAccount(ctx *config.Context) (*Account, error) {
-	result, _, err := globalClientAuth(ctx.AccessToken).DefaultAPI.
+	result, _, err := MakeApiClient(&ctx.AccessToken).DefaultAPI.
 		GetAccount(nil, ctx.DeviceId, ApiVersion).
 		Execute()
 	castResult := (*Account)(result)
@@ -100,7 +93,7 @@ func GetAccount(ctx *config.Context) (*Account, error) {
 }
 
 func UpdateLicenseKey(ctx *config.Context) (*openapi.UpdateAccount200Response, error) {
-	result, _, err := globalClientAuth(ctx.AccessToken).DefaultAPI.
+	result, _, err := MakeApiClient(&ctx.AccessToken).DefaultAPI.
 		UpdateAccount(nil, ctx.DeviceId, ApiVersion).
 		UpdateAccountRequest(openapi.UpdateAccountRequest{License: ctx.LicenseKey}).
 		Execute()
@@ -114,7 +107,7 @@ func UpdateLicenseKey(ctx *config.Context) (*openapi.UpdateAccount200Response, e
 type BoundDevice openapi.BoundDevice
 
 func GetBoundDevices(ctx *config.Context) ([]BoundDevice, error) {
-	result, _, err := globalClientAuth(ctx.AccessToken).DefaultAPI.
+	result, _, err := MakeApiClient(&ctx.AccessToken).DefaultAPI.
 		GetBoundDevices(nil, ctx.DeviceId, ApiVersion).
 		Execute()
 	if err != nil {
@@ -148,7 +141,7 @@ func UpdateSourceBoundDeviceActive(ctx *config.Context, targetDeviceId string, a
 }
 
 func updateSourceBoundDevice(ctx *config.Context, targetDeviceId string, data openapi.UpdateBoundDeviceRequest) (*BoundDevice, error) {
-	result, _, err := globalClientAuth(ctx.AccessToken).DefaultAPI.
+	result, _, err := MakeApiClient(&ctx.AccessToken).DefaultAPI.
 		UpdateBoundDevice(nil, ctx.DeviceId, ApiVersion, targetDeviceId).
 		UpdateBoundDeviceRequest(data).
 		Execute()
@@ -159,11 +152,11 @@ func updateSourceBoundDevice(ctx *config.Context, targetDeviceId string, data op
 	for _, device := range result {
 		castResult = append(castResult, BoundDevice(device))
 	}
-	return FindDevice(castResult, ctx.DeviceId)
+	return FindDevice(castResult, targetDeviceId)
 }
 
 func DeleteBoundDevice(ctx *config.Context, targetDeviceId string) error {
-	if _, err := globalClientAuth(ctx.AccessToken).DefaultAPI.
+	if _, err := MakeApiClient(&ctx.AccessToken).DefaultAPI.
 		DeleteBoundDevice(nil, ctx.DeviceId, ApiVersion, targetDeviceId).
 		Execute(); err != nil {
 		return err

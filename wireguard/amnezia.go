@@ -1,12 +1,16 @@
 package wireguard
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"strconv"
+	"strings"
 )
 
 type AmneziaVersion string
@@ -56,7 +60,12 @@ type AmneziaConfig struct {
 	DisableCookies bool `json:"disable_cookies,omitempty"`
 }
 
+// Deprecated: use NewDefaultAmneziaConfig. The client interprets the ranges.
 func NewRandomAmneziaConfig(version AmneziaVersion) (*AmneziaConfig, error) {
+	return NewDefaultAmneziaConfig(version)
+}
+
+func NewDefaultAmneziaConfig(version AmneziaVersion) (*AmneziaConfig, error) {
 	if version == "" {
 		version = AWG2
 	}
@@ -100,21 +109,21 @@ func NewRandomAmneziaConfig(version AmneziaVersion) (*AmneziaConfig, error) {
 
 	case AWG3:
 		// Parameters based on the working AWG3 profile.
-		cfg.ContentPaddingAddition = randomRange(34, 73)
-		cfg.RekeyAfterTime = randomRange(64, 125)
-		cfg.RekeyTimeout = randomRange(7, 13)
-		cfg.RejectAfterTime = randomRange(68, 118)
-		cfg.KeepaliveTimeout = randomRange(10, 17)
-		cfg.MaxHandshakeAttempts = randomRange(5, 25)
+		cfg.ContentPaddingAddition = formatRange(34, 73)
+		cfg.RekeyAfterTime = formatRange(64, 125)
+		cfg.RekeyTimeout = formatRange(7, 13)
+		cfg.RejectAfterTime = formatRange(68, 118)
+		cfg.KeepaliveTimeout = formatRange(10, 17)
+		cfg.MaxHandshakeAttempts = formatRange(5, 25)
 
 	case AWG31:
 		// Parameters based on the working AWG3.1 profile.
-		cfg.ContentPaddingAddition = randomRange(34, 73)
-		cfg.RekeyAfterTime = randomRange(64, 125)
-		cfg.RekeyTimeout = randomRange(9, 13)
-		cfg.RejectAfterTime = randomRange(86, 101)
-		cfg.KeepaliveTimeout = randomRange(10, 13)
-		cfg.MaxHandshakeAttempts = randomRange(7, 39)
+		cfg.ContentPaddingAddition = formatRange(34, 73)
+		cfg.RekeyAfterTime = formatRange(64, 125)
+		cfg.RekeyTimeout = formatRange(9, 13)
+		cfg.RejectAfterTime = formatRange(86, 101)
+		cfg.KeepaliveTimeout = formatRange(10, 13)
+		cfg.MaxHandshakeAttempts = formatRange(7, 39)
 
 		cfg.RandomTrailers = true
 		cfg.DisableCookies = true
@@ -135,12 +144,18 @@ func LoadAmneziaConfig(path string) (*AmneziaConfig, error) {
 
 	var cfg AmneziaConfig
 
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf(
 			"parse AWG config %q: %w",
 			path,
 			err,
 		)
+	}
+
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return nil, fmt.Errorf("unexpected trailing data in AWG config %q", path)
 	}
 
 	if cfg.Version == "" {
@@ -184,11 +199,29 @@ func (c *AmneziaConfig) Validate() error {
 		return fmt.Errorf("Jmax must be below 1280")
 	}
 
-	if c.H1 == "" ||
-		c.H2 == "" ||
-		c.H3 == "" ||
-		c.H4 == "" {
-		return fmt.Errorf("H1-H4 must not be empty")
+	for _, field := range []struct {
+		name  string
+		value string
+	}{
+		{"H1", c.H1}, {"H2", c.H2}, {"H3", c.H3}, {"H4", c.H4},
+		{"ContentPaddingAddition", c.ContentPaddingAddition},
+		{"RekeyAfterTime", c.RekeyAfterTime},
+		{"RekeyTimeout", c.RekeyTimeout},
+		{"RejectAfterTime", c.RejectAfterTime},
+		{"KeepaliveTimeout", c.KeepaliveTimeout},
+		{"MaxHandshakeAttempts", c.MaxHandshakeAttempts},
+	} {
+		if field.value == "" && !strings.HasPrefix(field.name, "H") {
+			continue
+		}
+		if !validRange(field.value) {
+			return fmt.Errorf("%s must be an unsigned integer or an ordered range", field.name)
+		}
+	}
+	for _, value := range []string{c.I1, c.I2, c.I3, c.I4, c.I5, c.HeaderProtectionKey} {
+		if strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("AWG values must be single-line")
+		}
 	}
 
 	if c.Version == AWG2 {
@@ -245,30 +278,18 @@ func (c *AmneziaConfig) Validate() error {
 	return nil
 }
 
-func randomRange(min, max uint16) string {
+func formatRange(min, max uint16) string {
 	return fmt.Sprintf("%d-%d", min, max)
 }
 
-func randomUint16(min, max uint16) (uint16, error) {
-	if min > max {
-		return 0, fmt.Errorf(
-			"invalid random range %d-%d",
-			min,
-			max,
-		)
+func validRange(value string) bool {
+	first, last, ranged := strings.Cut(value, "-")
+	min, err := strconv.ParseUint(first, 10, 32)
+	if err != nil || !ranged {
+		return err == nil
 	}
-
-	var b [2]byte
-
-	if _, err := rand.Read(b[:]); err != nil {
-		return 0, err
-	}
-
-	v := uint32(b[0])<<8 | uint32(b[1])
-
-	return uint16(
-		uint32(min) + v%(uint32(max)-uint32(min)+1),
-	), nil
+	max, err := strconv.ParseUint(last, 10, 32)
+	return err == nil && min <= max
 }
 
 func RandomHeaderProtectionKey() (string, error) {

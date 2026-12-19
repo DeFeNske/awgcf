@@ -3,6 +3,7 @@ package register
 import (
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/ViRb3/wgcf/v2/cloudflare"
 	. "github.com/ViRb3/wgcf/v2/cmd/shared"
@@ -41,6 +42,13 @@ func registerAccount() error {
 		return errors.WithStack(err)
 	}
 
+	path := viper.ConfigFileUsed()
+	if _, err := os.Lstat(path); err == nil {
+		return errors.Wrap(ErrExistingAccount, path)
+	} else if !os.IsNotExist(err) {
+		return errors.WithStack(err)
+	}
+
 	if err := checkTOS(); err != nil {
 		return errors.WithStack(err)
 	}
@@ -66,7 +74,7 @@ func registerAccount() error {
 	viper.Set(config.DeviceId, device.Id)
 	viper.Set(config.AccessToken, device.Token)
 	viper.Set(config.LicenseKey, device.Account.License)
-	if err := viper.WriteConfig(); err != nil {
+	if err := viper.SafeWriteConfigAs(path); err != nil {
 		return errors.WithStack(err)
 	}
 
