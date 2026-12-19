@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"log"
+	"os"
 
 	"github.com/ViRb3/wgcf/v2/cmd/generate"
 	"github.com/ViRb3/wgcf/v2/cmd/register"
@@ -45,18 +46,25 @@ func init() {
 	RootCmd.AddCommand(trace.Cmd)
 }
 
-var unsupportedConfigError viper.UnsupportedConfigError
-
 func initConfig() {
 	initConfigDefaults()
 	viper.SetConfigFile(cfgFile)
 	viper.SetEnvPrefix("WGCF")
 	viper.AutomaticEnv()
-	if err := viper.ReadInConfig(); errors.As(err, &unsupportedConfigError) {
-		log.Fatal(err)
-	} else {
+	if err := readAccountConfig(); err != nil {
+		log.Fatalf("Cannot read account file %q: %v", cfgFile, err)
+	}
+}
+
+func readAccountConfig() error {
+	err := viper.ReadInConfig()
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
 		log.Println("Using config file:", viper.ConfigFileUsed())
 	}
+	return err
 }
 
 func initConfigDefaults() {

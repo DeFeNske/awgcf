@@ -3,10 +3,34 @@ package wireguard
 import (
 	"bytes"
 	"io/ioutil"
+	"net"
+	"strconv"
+	"strings"
 	"text/template"
 
 	"github.com/cockroachdb/errors"
 )
+
+const DefaultMTU = 1420
+
+func ValidateMTU(mtu int) error {
+	if mtu < 1280 || mtu > 65535 {
+		return errors.Errorf("MTU must be between 1280 and 65535 for a dual-stack profile, got %d", mtu)
+	}
+	return nil
+}
+
+func ValidateEndpoint(endpoint string) error {
+	host, port, err := net.SplitHostPort(endpoint)
+	if err != nil || host == "" || strings.ContainsAny(host, " \t\r\n/#") {
+		return errors.New("endpoint must be host:port or [IPv6]:port")
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
+		return errors.New("endpoint port must be between 1 and 65535")
+	}
+	return nil
+}
 
 var profileTemplate = `[Interface]
 PrivateKey = {{ .PrivateKey }}
@@ -125,7 +149,13 @@ func generateProfile(data *ProfileData) (string, error) {
 	}
 
 	if data.MTU == 0 {
-		data.MTU = 1420
+		data.MTU = DefaultMTU
+	}
+	if err := ValidateMTU(data.MTU); err != nil {
+		return "", err
+	}
+	if err := ValidateEndpoint(data.Endpoint); err != nil {
+		return "", err
 	}
 
 	if data.Amnezia != nil {

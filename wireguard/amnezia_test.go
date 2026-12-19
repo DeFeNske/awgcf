@@ -482,3 +482,24 @@ func TestLoadAmneziaConfig(t *testing.T) {
 		t.Fatal("DisableCookies must be enabled")
 	}
 }
+
+func TestInvalidAWGInput(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "awg.json")
+	for _, suffix := range []string{`,"typo":1}`, `} {}`, `,"rekey_timeout":"9-1"}`, `,"rekey_timeout":"incorrect"}`} {
+		data := `{"version":"awg3","h1":"1","h2":"2","h3":"3","h4":"4"` + suffix
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadAmneziaConfig(path); err == nil {
+			t.Errorf("accepted %s", data)
+		}
+	}
+	cfg, err := NewDefaultAmneziaConfig(AWG2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.H1 = "abc"
+	if cfg.Validate() == nil {
+		t.Fatal("accepted malformed header")
+	}
+}

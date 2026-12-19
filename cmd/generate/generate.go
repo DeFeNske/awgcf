@@ -64,7 +64,7 @@ func init() {
 
 	Cmd.PersistentFlags().StringVar(
 		&awgConfigFile,
-		"config",
+		"awg-config",
 		"",
 		"custom AmneziaWG JSON configuration",
 	)
@@ -79,7 +79,7 @@ func init() {
 	Cmd.PersistentFlags().IntVar(
 		&mtu,
 		"mtu",
-		1420,
+		wireguard.DefaultMTU,
 		"interface MTU",
 	)
 }
@@ -89,14 +89,20 @@ func generateProfile(version wireguard.AmneziaVersion) error {
 		return errors.WithStack(err)
 	}
 
-	ctx := CreateContext()
-
-	thisDevice, err := cloudflare.GetSourceDevice(ctx)
-	if err != nil {
-		return errors.WithStack(err)
+	if mtu == 0 {
+		mtu = wireguard.DefaultMTU
+	}
+	if err := wireguard.ValidateMTU(mtu); err != nil {
+		return err
+	}
+	if endpoint != "" {
+		if err := wireguard.ValidateEndpoint(endpoint); err != nil {
+			return err
+		}
 	}
 
 	var awg *wireguard.AmneziaConfig
+	var err error
 
 	if awgConfigFile != "" {
 		awg, err = wireguard.LoadAmneziaConfig(awgConfigFile)
@@ -112,12 +118,22 @@ func generateProfile(version wireguard.AmneziaVersion) error {
 			)
 		}
 	} else {
-		awg, err = wireguard.NewRandomAmneziaConfig(version)
+		awg, err = wireguard.NewDefaultAmneziaConfig(version)
 		if err != nil {
 			return errors.WithStack(err)
 		}
 	}
 
+	ctx := CreateContext()
+
+	thisDevice, err := cloudflare.GetSourceDevice(ctx)
+	if err != nil {
+		return errors.WithStack(err)
+	}
+
+	if err := validatePeers(thisDevice); err != nil {
+		return err
+	}
 	peerEndpoint := thisDevice.Config.Peers[0].Endpoint.Host
 
 	if endpoint != "" {
@@ -161,5 +177,12 @@ func generateProfile(version wireguard.AmneziaVersion) error {
 		mtu,
 	)
 
+	return nil
+}
+
+func validatePeers(device *cloudflare.SourceDevice) error {
+	if device == nil || len(device.Config.Peers) == 0 {
+		return errors.New("Cloudflare returned no peers")
+	}
 	return nil
 }

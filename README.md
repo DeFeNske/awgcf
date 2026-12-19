@@ -34,8 +34,19 @@ The AmneziaWG profile will be saved under `awgcf-profile.conf`.
 
 ### Generate AmneziaWG 3.0/3.1 profile
 ```bash
-wgcf generate awg3/awg3.1
+wgcf generate awg3
+wgcf generate awg3.1
 ```
+
+Use `--config` for the account TOML and `--awg-config` for the optional AmneziaWG JSON.
+The JSON version must match the selected protocol. Omit the protocol for AWG2.
+
+```bash
+wgcf generate awg3 --config account.toml --awg-config awg.json --endpoint example.org:443 --mtu 1380
+```
+
+The endpoint must include a port (1–65535). Enclose IPv6 addresses in brackets.
+MTU accepts 1280–65535 for dual-stack profiles. Zero selects the default.
 
 #### Maximum transmission unit (MTU)
 To ensure maximum compatibility, the generated profile will have a MTU of 1420. If you are experiencing performance issues, you may be able to improve your speed by increasing this value. For more information, please check [#40](https://github.com/ViRb3/wgcf/issues/40).
@@ -77,7 +88,7 @@ wgcf status
 ```
 
 ### Verify Warp/Warp+ works
-Connect to the WireGuard profile [generated](#generate-wireguard-profile) by this tool, then run:
+Connect to the WireGuard profile [generated](#generate-amneziawg-profile) by this tool, then run:
 ```bash
 wgcf trace
 ```
