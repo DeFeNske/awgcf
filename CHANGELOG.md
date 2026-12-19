@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1](https://github.com/DeFeNske/awgcf/compare/v1.0.0...v1.0.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* protect account files and validate AWG profiles and device updates ([1c29ea7](https://github.com/DeFeNske/awgcf/commit/1c29ea779b45706cf77fd2a2a94a83264136f12d))
+* protect account files and validate AWG profiles and device updates ([9e26b82](https://github.com/DeFeNske/awgcf/commit/9e26b825fdd6b8ff8a6ba1a56dd2d86c6fad0138))
+
 ## 1.0.0 (2026-09-13)
 
 
